@@ -1,0 +1,15 @@
+<!doctype html><meta name="viewport" content="width=device-width"><!-- Dev only: runs the game in a frame, switches parts off one at a time and prints median frame time. Open /tools/bisect.html?q=low -->
+<body style="margin:0;background:#111;color:#fff;font:12px/1.35 monospace"><iframe id="f" style="width:100%;height:46vh;border:0"></iframe><pre id="o" style="white-space:pre-wrap;padding:6px;margin:0"></pre><script type="module">
+const o = document.getElementById('o'), f = document.getElementById('f'), wait = (ms) => new Promise((r) => setTimeout(r, ms)); f.src = '/?q=' + (new URLSearchParams(location.search).get('q') ?? 'low'); while (!f.contentWindow.__ready) await wait(200);
+const w = f.contentWindow, a = w.__apex, g = a.game, sc = g.view.scene, log = (s) => (o.textContent += s + '\n'); a.ride({ kind: 'flying' }); a.autopilot(0.9); await wait(1500);
+const med = async () => { a.resetPerf(); const t = performance.now(); while (g.frames.length < 14 && performance.now() - t < 2600) await wait(60); const x = g.frames.slice(3).sort((p, q) => p - q); return Math.round(x[x.length >> 1] ?? 9999); };
+const only = async (name, on, off) => { on(); const m = await med(); off(); log(name.padEnd(26) + m + ' ms'); };
+if (new URLSearchParams(location.search).has('time')) { f.style.height = '78vh'; const t0 = performance.now(); let line = ''; while (performance.now() - t0 < 50000) { const m = await med(); line += Math.round((performance.now() - t0) / 1000) + 's:' + m + '  '; o.textContent = line; await wait(2200); } log('\ndone ' + g.view.tier + ' ' + a.perf().size.join('x')); throw 0; }
+log('all on'.padEnd(26) + (await med()) + ' ms  meshes ' + sc.getActiveMeshes().length + ' tris ' + Math.round(sc.getActiveIndices() / 3)); g.frozen = true; log('sim frozen'.padEnd(26) + (await med()) + ' ms');
+await only('HUD hidden', () => (w.document.getElementById('app').style.display = 'none'), () => (w.document.getElementById('app').style.display = ''));
+const names = {}; for (const m of sc.meshes) if (m.isEnabled() && m.getTotalVertices()) (names[m.name.replace(/[\d_.-]+.*$/, '')] ??= []).push(m);
+const hide = (l) => { const was = l.map((m) => m.isVisible); return [() => l.forEach((m) => (m.isVisible = false)), () => l.forEach((m, i) => (m.isVisible = was[i]))]; };
+await only('every mesh hidden', ...hide(sc.meshes)); const big = Object.entries(names).sort((p, q) => q[1].reduce((s, m) => s + m.getTotalIndices() * (m.thinInstanceCount || 1), 0) - p[1].reduce((s, m) => s + m.getTotalIndices() * (m.thinInstanceCount || 1), 0)).slice(0, 9);
+for (const [n, l] of big) await only(`no ${n} (${l.length}, ${Math.round(l.reduce((s, m) => s + (m.getTotalIndices() / 3) * (m.thinInstanceCount || 1), 0) / 1000)}k)`, ...hide(l));
+const bike = g.view.bike.root.getChildMeshes(); await only(`no bike (${bike.length})`, ...hide(bike)); await only('particles off', () => (sc.particlesEnabled = false), () => (sc.particlesEnabled = true)); await only('sky off', ...hide(sc.meshes.filter((m) => m.name === 'sky'))); log('done');
+</script>

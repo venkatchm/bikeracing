@@ -1,0 +1,13 @@
+keys  rookie 0.9 falls/lap 0.00  valid 12/12  median 118.48  off 0.0s/lap  lean 52 {}
+keys  club 0.8 falls/lap 0.00  valid 12/12  median 127.75  off 0.0s/lap  lean 54 {}
+keys  club 0.88 falls/lap 0.00  valid 12/12  median 119.73  off 0.0s/lap  lean 55 {}
+keys  club 0.94 falls/lap 0.00  valid 12/12  median 114.71  off 0.0s/lap  lean 54 {}
+keys  pro 0.8 falls/lap 11.44  valid 0/9  median -  off 0.7s/lap  lean 67 {"Portone lowside":5,"Lucertola lows
+keys  pro 0.88 falls/lap 13.56  valid 0/9  median -  off 1.5s/lap  lean 67 {"Cresta lowside":10,"Lama lowside"
+stick rookie 0.8 falls/lap 0.00  valid 12/12  median 126.33  off 0.0s/lap  lean 47 {}
+stick rookie 0.9 falls/lap 0.00  valid 12/12  median 115.93  off 0.0s/lap  lean 51 {}
+stick club 0.8 falls/lap 0.00  valid 12/12  median 126.44  off 0.0s/lap  lean 48 {}
+stick club 0.88 falls/lap 0.00  valid 12/12  median 117.3  off 0.0s/lap  lean 50 {}
+stick club 0.94 falls/lap 0.00  valid 12/12  median 112.24  off 0.0s/lap  lean 54 {}
+stick pro 0.8 falls/lap 0.00  valid 12/12  median 126.79  off 0.0s/lap  lean 48 {}
+stick pro 0.88 falls/lap 0.00  valid 12/12  median 117.3  off 0.0s/lap  lean 51 {}

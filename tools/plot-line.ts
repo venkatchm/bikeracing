@@ -1,0 +1,5 @@
+import { Track } from '../src/sim/track.ts'; import { buildRaceLine } from '../src/sim/raceline.ts';
+const t = new Track(); const t0 = performance.now(); const r = buildRaceLine(t);
+console.log('L', t.length.toFixed(1), 'N', t.count, 'line ms', (performance.now() - t0).toFixed(0), 'ideal lap', r.time.toFixed(2), 'elev', Math.min(...t.elev).toFixed(1), Math.max(...t.elev).toFixed(1), 'maxgrade', Math.max(...Array.from(t.elev, (e, i) => Math.abs(t.elev[(i + 1) % t.count] - e) / t.ds)).toFixed(3));
+const e = t.count - 1; console.log('closure', Math.hypot(t.x[0] - t.x[e], t.z[0] - t.z[e]).toFixed(3), 'ds', t.ds.toFixed(3));
+for (const c of t.corners) { let lo = 1e9, hi = 0; for (let s = c.start - 100; s < c.end; s += 2) { const i = Math.floor(((s + t.length) % t.length) / t.ds); lo = Math.min(lo, r.speed[i]); hi = Math.max(hi, r.speed[i]); } const i = Math.floor(c.apex / t.ds); console.log(c.name.padEnd(10), 's', c.start.toFixed(0), '-', c.end.toFixed(0), 'vmax in', (hi * 3.6).toFixed(0), 'vmin', (lo * 3.6).toFixed(0), 'n in/apex/out', [c.start, c.apex, c.end].map(s => r.n[Math.floor(s / t.ds) % t.count].toFixed(1)).join(' ')); }

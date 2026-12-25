@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" /><meta name="mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#082c35" />
+<title>Apex Line</title>
+<meta name="description" content="Motorcycle racing in the browser: race nine rivals or ride alone against the clock." />
+<meta property="og:title" content="Apex Line" /><meta property="og:description" content="Motorcycle racing in the browser." /><meta property="og:image" content="https://venkatchm.github.io/bikeracing/preview.jpg" /><meta name="twitter:card" content="summary_large_image" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23082c35'/%3E%3Cpath d='M5 26C9 12 16 9 27 6' stroke='%23f2552c' stroke-width='4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+</head>
+<body data-screen="loading">
+<canvas id="view" aria-label="Race view"></canvas>
+<div id="app">
+  <div id="hud" aria-hidden="true">
+    <section id="h-time"><div class="row"><span id="h-lap">WARM-UP</span><span id="h-valid"></span></div><div id="h-cur">0:00.000</div><div id="h-secs"><i></i><i></i><i></i></div><dl><dt>Best</dt><dd id="h-best"></dd><dt>Last</dt><dd id="h-last"></dd></dl></section>
+    <section id="h-race"><div id="h-pos"><b id="h-p">1</b><span id="h-of">/10</span><i id="h-rlap"></i></div><ol id="h-board"></ol></section>
+    <div id="h-lights"><i></i><i></i><i></i><i></i><i></i></div>
+    <div id="h-pit"><b id="hp-team"></b><b id="hp-pos"></b><span id="hp-a"></span><span id="hp-b"></span><b id="hp-l"></b></div><figure id="h-tv"><canvas width="640" height="360"></canvas><span></span></figure><div id="h-say"></div>
+    <div id="h-delta"></div><div id="h-msg" role="status"></div><div id="h-cue" aria-hidden="true"></div><div id="h-flag"><canvas id="hf-c" width="96" height="66"></canvas><div><b id="hf-t"></b><span id="hf-s"></span></div></div><div id="h-shift"></div>
+    <section id="h-dash"><div id="h-leds"></div>
+      <svg id="h-lean" viewBox="0 0 240 66"><path class="arc" d="M14 74A106 106 0 0 1 226 74"/><path class="lim" id="h-lim" d=""/><g id="h-ticks"></g><path class="needle" id="h-needle" d="M120 -34L126 -16H114Z"/></svg>
+      <div id="h-nums"><div id="h-speed">0</div><div id="h-unit">km/h</div><div id="h-gear">1</div><div id="h-auto"></div><div id="h-deg">0°</div></div>
+      <div id="h-bars"><span>Throttle</span><b class="t"><i id="h-thr"></i></b><span>Front brake</span><b class="b"><i id="h-brk"></i></b><span>Rear brake</span><b class="b"><i id="h-brr"></i></b><span class="wr">Tyre life</span><b class="t wr"><i id="h-life"></i></b></div><div id="h-aids"><span id="h-tc">TC</span><span id="h-abs">ABS</span><span id="h-wet"></span><span id="h-tyre">F 60° R 60°</span></div></section>
+    <svg id="h-map"></svg>
+  </div>
+  <div id="touch"><div id="t-steer"><div id="t-ring"><div id="t-knob"></div></div><span>Lean</span></div><button id="t-down" aria-label="Shift down">−</button><button id="t-up" aria-label="Shift up">+</button><div id="t-brake"><span>Brake</span></div><div id="t-throttle"><span>Throttle</span></div></div>
+  <div id="t-top"><button id="b-cam" aria-label="Change camera">Camera</button><button id="b-reset" aria-label="Reset bike to track">Reset</button><button id="b-pause" aria-label="Pause">Pause</button></div>
+  <div id="fade"></div><div id="loading" role="status"><b>Apex Line</b>Loading the circuit</div>
+  <main id="screens"></main>
+  <div id="replaybar"><button id="r-play">Pause</button><input id="r-seek" type="range" min="0" max="1000" value="0" aria-label="Replay position" /><span id="r-time"></span><button id="r-speed">1×</button><button id="r-cam">Trackside</button><button id="r-exit">Close replay</button></div>
+  <aside id="dev"></aside>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

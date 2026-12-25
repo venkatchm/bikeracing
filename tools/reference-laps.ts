@@ -1,0 +1,4 @@
+// Autopilot laps on Club at fixed paces; the medal times in game.ts come from these. Writes reports/reference-laps.json.
+import { writeFileSync } from 'node:fs'; import { Track } from '../src/sim/track.ts'; import { Session, PRESETS, lineFor } from '../src/sim/session.ts'; import { Rider } from '../src/sim/rider.ts';
+const t = new Track(), out = [0.85, 0.9, 0.95, 0.98, 1.0, 1.02, 1.04, 1.05].map((pace) => { const s = new Session(t, PRESETS.club, { kind: 'flying' }, 1); s.autopilot = new Rider(t, lineFor(t), { pace }); let k = 0; while (!s.finished && k++ < 240 * 170) s.step(s.applied); const l = s.timing.laps[0]; return { pace, time: l ? +l.time.toFixed(3) : null, valid: l?.valid ?? false, sectors: l?.sectors.map((x) => +x.toFixed(2)) }; });
+writeFileSync('reports/reference-laps.json', JSON.stringify(out, null, 1)); console.table(out.map(({ sectors, ...r }) => r));

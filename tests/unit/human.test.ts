@@ -1,0 +1,5 @@
+import { createHash } from 'node:crypto'; import { readFileSync } from 'node:fs'; import { describe, expect, test } from 'vitest';
+import { Track } from '../../src/sim/track.ts'; import { HUMAN_CRITERIA } from '../../verification/human-criteria.ts'; import { rideHuman } from '../../verification/human.ts';
+const t = new Track();
+test('human criteria are unchanged', () => expect(createHash('sha256').update(readFileSync('verification/human-criteria.ts')).digest('hex')).toBe(readFileSync('verification/human-criteria.lock', 'utf8').trim()));
+describe('a rider with human reaction limits', () => { for (const c of HUMAN_CRITERIA) test(`${c.preset} on ${c.stick ? 'a gamepad' : 'keys'} at ${c.pace}`, () => { const R = Array.from({ length: 6 }, (_, i) => rideHuman(t, { preset: c.preset, stick: c.stick, pace: c.pace, seed: i + 1 })), laps = R.flatMap((r) => r.laps); expect(laps.length).toBe(12); const where = JSON.stringify(R.flatMap((r) => r.falls)); expect(R.reduce((a, r) => a + r.falls.length, 0) / 12, where).toBeLessThanOrEqual(c.maxFallsPerLap); expect(laps.filter((l) => l.valid).length / 12).toBeGreaterThanOrEqual(c.minValid); }, 30000); });

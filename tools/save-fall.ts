@@ -1,0 +1,6 @@
+// Records a real, reproducible fall (Pro on keys) as a run file and proves it replays headlessly to the same state.
+import { writeFileSync } from 'node:fs'; import { Track } from '../src/sim/track.ts'; import { Session, PRESETS, lineFor, hashState } from '../src/sim/session.ts'; import { Rider } from '../src/sim/rider.ts'; import { HUMAN, HumanKeys } from '../verification/human.ts';
+const t = new Track(), s = new Session(t, PRESETS.pro, { kind: 'flying' }, 1), h = new HumanKeys(new Rider(t, lineFor(t), { pace: 0.8, noise: 0.6, seed: 1, look: HUMAN.look, gain: HUMAN.gain, lead: HUMAN.lead, width: HUMAN.width }));
+while (!s.bike.st.crash && s.time < 100) s.step(h.step(s)); const at = s.steps; for (let k = 0; k < 480; k++) s.step(h.step(s));
+const run = { ...s.exportRun('Pro on keys: fall while cornering'), expect: { crashStep: at, hash: hashState(s.bike.st) } }; writeFileSync('verification/replays/pro-keys-fall.json', JSON.stringify(run));
+const q = new Session(t, run.assists, run.start, run.laps); let first = 0; for (const _ of q.playback(run)) if (!first && q.bike.st.crash) first = q.steps; console.log({ fellAt: +(at / 240).toFixed(2), where: Math.round(s.bike.st.s), sameStep: first === at, sameState: hashState(q.bike.st) === run.expect.hash });

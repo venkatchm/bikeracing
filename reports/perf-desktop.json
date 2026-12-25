@@ -1,0 +1,58 @@
+[
+ {
+  "tier": "high",
+  "viewport": "1920x1080@1",
+  "rendered": "1920x1080",
+  "scale": 1,
+  "frames": 1195,
+  "p50": 2.5,
+  "p95": 3.1,
+  "p99": 3.5,
+  "cpuMs": 2.6,
+  "tris": 1393780,
+  "meshes": 220,
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
+ },
+ {
+  "tier": "high",
+  "viewport": "1512x982@2",
+  "rendered": "3024x1964",
+  "scale": 1,
+  "frames": 1195,
+  "p50": 4.4,
+  "p95": 5.1,
+  "p99": 5.7,
+  "cpuMs": 4,
+  "tris": 1382764,
+  "meshes": 216,
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
+ },
+ {
+  "tier": "medium",
+  "viewport": "1920x1080@1",
+  "rendered": "1920x1080",
+  "scale": 1,
+  "frames": 1195,
+  "p50": 2,
+  "p95": 2.4,
+  "p99": 2.7,
+  "cpuMs": 2.1,
+  "tris": 1023876,
+  "meshes": 218,
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
+ },
+ {
+  "tier": "low",
+  "viewport": "1920x1080@1",
+  "rendered": "1632x918",
+  "scale": 1,
+  "frames": 1195,
+  "p50": 1.6,
+  "p95": 2.2,
+  "p99": 2.5,
+  "cpuMs": 1.4,
+  "tris": 380100,
+  "meshes": 208,
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
+ }
+]

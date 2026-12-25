@@ -1,0 +1,6 @@
+// node tools/trace.ts <preset> <pace> <fromT> <toT> <everySteps> [startS startV]: state trace of an autopilot run.
+import { Track } from '../src/sim/track.ts'; import { Session, PRESETS, lineFor } from '../src/sim/session.ts'; import { Rider } from '../src/sim/rider.ts'; import { HZ, CRASHES } from '../src/sim/bike.ts';
+const [pre, pace, from, to, ev, S0, V0] = process.argv.slice(2); const t = new Track();
+const s = new Session(t, PRESETS[pre as 'pro'], S0 ? { kind: 'at', s: +S0, n: t.at(lineFor(t).n, +S0), speed: +V0, warm: true } : { kind: 'flying' }, 1); s.autopilot = new Rider(t, s.line, { pace: +pace });
+while (s.time < +to) { s.step({ steer: 0, throttle: 0, brakeF: 0, brakeR: 0, up: false, down: false }); const b = s.bike.st, a = s.applied;
+  if (s.time >= +from && s.steps % +ev === 0) console.log(s.time.toFixed(2), 's' + b.s.toFixed(0), 'n' + b.n.toFixed(1), 'v' + (b.vx * 3.6).toFixed(0), 'g' + b.gear, 'in', a.steer.toFixed(2), a.throttle.toFixed(2), a.brakeF.toFixed(2), 'lean', b.leanCmd.toFixed(2), b.lean.toFixed(2), b.leanRate.toFixed(1), 'st', b.steer.toFixed(3), 'pit', b.pitch.toFixed(3), 'N', b.Ff.toFixed(0), b.Fr.toFixed(0), 'Fy', b.Fyf.toFixed(0), b.Fyr.toFixed(0), 'sl', b.slipF.toFixed(2), b.slipR.toFixed(2), 'r', b.r.toFixed(2), 'vy', b.vy.toFixed(2), 'tc', b.tcK.toFixed(2)); if (b.crash) { console.log(CRASHES[b.crash]); break; } }

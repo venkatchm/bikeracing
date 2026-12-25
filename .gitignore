@@ -1,0 +1,10 @@
+node_modules
+dist
+playwright-report
+test-results
+.DS_Store
+# Test output, recordings and full-size stills stay on the computer that made them; the video is on the Releases page.
+reports/*
+!reports/human-rider.txt
+!reports/perf-desktop.json
+!reports/reference-laps.json

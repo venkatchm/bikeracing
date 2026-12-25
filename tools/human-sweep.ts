@@ -1,0 +1,4 @@
+// How should a rider with human delays correct? Sweeps preview and correction strength on Club and Pro.
+import { Track } from '../src/sim/track.ts'; import { HUMAN, rideHuman } from '../verification/human.ts';
+const t = new Track();
+for (const preset of ['club', 'pro'] as const) for (const look of [0.5, 0.6]) for (const lead of [0.3, 0.4]) for (const gain of [0.4, 0.6]) { HUMAN.look = look; HUMAN.lead = lead; HUMAN.gain = gain; const R = [1, 2, 3].map((seed) => rideHuman(t, { preset, pace: 0.84, seed }, 1)), L = R.flatMap((r) => r.laps); console.log(preset, 'look', look, 'lead', lead, 'gain', gain, 'falls', R.reduce((a, r) => a + r.falls.length, 0), 'valid', L.filter((l) => l.valid).length + '/3', 'off', R.map((r) => r.offS).join(' '), 'lean', R.map((r) => r.maxLeanDeg).join(' '), 'time', L.map((l) => l.time).join(' ')); }
