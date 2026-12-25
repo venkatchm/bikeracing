@@ -6,7 +6,7 @@
 | Check | Result |
 |---|---|
 | Headless scenarios | 205 of 205 passed, 15 of them ten-bike races |
-| Unit tests, including 9 human-limited rider tests | 70 of 70 passed |
+| Unit tests, including 9 human-limited rider tests | 75 of 75 passed |
 | Browser tests (Chromium and WebKit) | 31 of 31 passed |
 | Same run in Node, Chromium and WebKit | Identical to the last bit after 14,400 steps |
 | Real-time lap, bot pressing keys at human pace, Club | 1:57.301, valid, no falls |

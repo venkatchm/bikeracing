@@ -64,6 +64,8 @@ export function squatFor(st: { vx: number; lean: number; throttle: number; brake
   if (st.crash) return 0; if (st.vx < 0.6) return 1; if (st.vx > 52 || (st.vx > 15 && st.brakeF > 0.05)) return 0;
   return st.vx > 14 && st.throttle > 0.55 && Math.abs(st.lean) < 0.75 ? 1 : was;
 }
+/** Topple rate of a bike and rider about the tyres, 1/s2; the lean at which bars and pegs are on the ground; and lying flat. */
+const TOPPLE = 12.9, SIDE_DOWN = 1.1, FLAT = 1.42;
 export function initialState() {
   return {
     t: 0, x: 0, z: 0, yaw: 0, vx: 0, vy: 0, r: 0, lean: 0, leanRate: 0, leanCmd: 0,
@@ -71,7 +73,8 @@ export function initialState() {
     wf: 0, wr: 0, gear: 1, shiftT: 0, shiftDir: 0, rpm: P.idle, throttle: 0, brakeF: 0, brakeR: 0, absK: 1, tcK: 1, wheelK: 1, leanK: 1, limS: 0.8,
     Ff: 0, Fr: 0, Fxf: 0, Fxr: 0, Fyf: 0, Fyr: 0, ax: 0, ay: 0, axS: 0, fxS: 0, slipF: 0, slipR: 0, kappaR: 0, kappaF: 0, alphaR: 0, alphaF: 0, muF: 1.5, muR: 1.5,
     tempF: 62, tempR: 62, tuck: 0, slideMem: 0,
-    crash: 0, crashT: 0, vwx: 0, vwz: 0, spin: 0, restT: 0,
+    crash: 0, crashT: 0, vwx: 0, vwz: 0, spin: 0, restT: 0, /** Which way a falling bike goes over, and whether its side has reached the ground. */ fallTo: 0, landed: 0,
+    /** The rider's body after a fall: seconds since it left the bike (0 = still on it), time in the air, place and speed, throw upwards. */ off: 0, air: 0, bx: 0, bz: 0, bvx: 0, bvz: 0, bup: 0, bs: 0, bn: 0, bi: 0,
     s: 0, n: 0, i: 0, kerb: 0, /** Ride-height device: wanted position and how far down it is. */ sqW: 0, sq: 0, /** Gear lever: last position, a press waiting to be used, and how long a rider's own choice still overrules the automatic. */ levWas: 0, levReq: 0, levHold: 0,
   };
 }
@@ -91,7 +94,7 @@ export class Bike {
   /** Falls that left the bike hurt: each takes a little engine power. */ damage = 0;
   /** How much of the dry racing line's speed the tyres still allow. Exactly 1 in the dry on fresh tyres. */
   get paceK() { return this.wet || this.wearF || this.wearR ? Math.sqrt((1 - (1 - WET.asphalt) * this.wet) * (1 - wearLoss(Math.max(this.wearF, this.wearR)))) * (1 - 0.02 * this.wet) : 1; }
-  private proj: Projection = { s: 0, n: 0, i: 0, f: 0 };
+  private proj: Projection = { s: 0, n: 0, i: 0, f: 0 }; private projB: Projection = { s: 0, n: 0, i: 0, f: 0 };
   readonly track: Track;
   constructor(track: Track) { this.track = track; this.place(0, 0, 0); }
 
@@ -348,11 +351,14 @@ export class Bike {
     else if (pr > 1.0) this.fall('loopout');
     else if (pr < -0.75) this.fall('overbars');
   }
-  fall(kind: CrashKind) {
+  /** Starts a fall. `to` is the side the bike goes over to and `knock` how fast a blow tips it, rad/s. */
+  fall(kind: CrashKind, to = 0, knock = 0) {
     const st = this.st, f = dm.sin(st.yaw), g = dm.cos(st.yaw);
     st.crash = CRASHES.indexOf(kind); st.crashT = 0; st.restT = 0;
     st.vwx = f * st.vx + g * st.vy; st.vwz = g * st.vx - f * st.vy;
-    st.spin = clamp(st.r * 1.5 + Math.sign(st.lean || 1) * 1.6, -5, 5);
+    // A bike already well over carries on that way. A highside flips it to the other side.
+    const own = Math.sign(st.lean || 1), rate = st.leanRate; st.fallTo = kind === 'highside' ? -own : Math.abs(st.lean) > 0.3 || !to ? own : to; st.leanRate = st.fallTo * Math.max(rate * st.fallTo, kind === 'highside' ? 5.8 : kind === 'barrier' ? 2.2 : 0.5, knock);
+    st.landed = st.off = 0; st.spin = clamp(st.r, -2.5, 2.5);
     st.throttle = 0; st.wr *= 0.6;
   }
   /** Contact with another bike: shifts position, changes velocity along the world direction, and rocks the bike. */
@@ -363,18 +369,37 @@ export class Bike {
     const side = clamp((g * dvx - f * dvz) * 0.35, -1, 1); st.vx = Math.max(0, st.vx + f * dvx + g * dvz); st.vy += side; st.leanRate += clamp(side * 0.4, -0.4, 0.4);
   }
   private stepCrash() {
-    const st = this.st; st.crashT += DT;
-    const sp = dm.hypot(st.vwx, st.vwz), sf = this.track.surfaceAt(st.s, st.n), mu = sf === 'gravel' ? 0.95 : sf === 'grass' ? 0.5 : 0.52;
+    const st = this.st, to = st.fallTo; st.crashT += DT;
+    // Nothing holds the bike up any more: it topples like a hinged pole, slowly from upright and fast from a deep lean.
+    let over = st.lean * to; const rate = st.leanRate * to + TOPPLE * dm.sin(over) * DT; over += rate * DT; st.leanRate = rate * to; if (over < 0.02 && rate < 0.5) { over = 0.02; st.leanRate = 0.5 * to; }
+    if (over >= FLAT) { over = FLAT; st.leanRate = rate > 1.5 ? -rate * 0.16 * to : 0; } st.lean = over * to;
+    const sp = dm.hypot(st.vwx, st.vwz); if (over > SIDE_DOWN && !st.landed) { st.landed = 1; st.spin = clamp(st.spin + to * Math.min(1.5, sp * 0.05), -3, 3); }
+    // Still on its wheels it mostly rolls; on its side it grinds along.
+    const sf = this.track.surfaceAt(st.s, st.n), slide = sf === 'gravel' ? 0.95 : sf === 'grass' ? 0.5 : 0.52, mu = lerp(sf === 'gravel' ? 0.6 : 0.2, slide, smoothstep(0.85, SIDE_DOWN, over)); 
     const k = sp > 1e-3 ? Math.max(0, sp - mu * G * DT) / sp : 0; st.vwx *= k; st.vwz *= k;
     st.x += st.vwx * DT; st.z += st.vwz * DT;
     st.spin *= 1 - Math.min(1, (0.6 + 6 / (sp + 1)) * DT); st.yaw += st.spin * DT;
-    const side = Math.sign(st.lean || 1); st.lean = damp(st.lean, side * 1.42, 9, DT); st.leanRate = 0;
-    st.pitch = damp(st.pitch, 0, 5, DT); st.steer = damp(st.steer, side * 0.4, 4, DT);
+    st.pitch = damp(st.pitch, 0, 5, DT); st.steer = damp(st.steer, to * 0.4 * smoothstep(0.6, 1.2, over), 4, DT);
     st.wf *= 1 - 0.8 * DT; st.wr *= 1 - 1.4 * DT; st.rpm = damp(st.rpm, 0, 2.5, DT);
     st.Ff = st.Fr = st.Fxf = st.Fxr = st.Fyf = st.Fyr = 0; st.compF = damp(st.compF, 0.01, 6, DT); st.compR = damp(st.compR, 0.01, 6, DT);
     st.vx = sp * k; st.vy = 0; st.r = 0; st.ax = -mu * G; st.ay = 0;
+    if (!st.off) this.letGo(over); else this.stepBody();
     this.locate(); this.collide();
     if (sp < 0.4) st.restT += DT;
+  }
+  /** The rider stays with a falling bike until its side is down, unless the fall throws them off first. */
+  private letGo(over: number) {
+    const st = this.st, kind = CRASHES[st.crash], f = dm.sin(st.yaw), g = dm.cos(st.yaw), to = st.fallTo, sp = dm.hypot(st.vwx, st.vwz), hot = clamp(sp / 28, 0.3, 1);
+    const vx = st.vwx, vz = st.vwz; if (kind === 'highside' ? over < -0.25 : kind === 'lowside' ? over < SIDE_DOWN : st.crashT < 0.04) return;
+    const [up, side, keep] = kind === 'highside' ? [3.2 * hot, 3.4 * hot, 0.98] : kind === 'overbars' ? [2 * hot, 0.6, 1] : kind === 'barrier' ? [1.9 * hot, 0, 1] : kind === 'loopout' ? [0.5, 0, 0.88] : [0, 0.35, 0.985], out = 0.78 * dm.sin(over) * to;
+    if (kind === 'overbars') { st.vwx *= 0.86; st.vwz *= 0.86; } /* the front wheel has stopped the bike under the rider */ st.off = DT; st.bup = up; st.air = up ? (up + Math.sqrt(up * up + 2 * G * 0.6)) / G : 0.06; st.bx = st.x + g * out - f * 0.2; st.bz = st.z - f * out - g * 0.2; st.bvx = vx * keep + g * side * to; st.bvz = vz * keep - f * side * to; st.bi = st.i; this.stepBody();
+  }
+  /** The body flies, then slides to rest. Walls stop it dead rather than bounce it. */
+  private stepBody() {
+    const st = this.st, tr = this.track, p = tr.project(st.bx, st.bz, st.bi, this.projB); st.off += DT; st.bs = p.s; st.bn = p.n; st.bi = p.i;
+    const sf = tr.surfaceAt(p.s, p.n), sp = dm.hypot(st.bvx, st.bvz), mu = st.off < st.air ? 0 : sf === 'gravel' ? 1.05 : 0.62, k = sp > 1e-3 ? Math.max(0, sp - mu * G * DT) / sp : 0; st.bvx *= k; st.bvz *= k; st.bx += st.bvx * DT; st.bz += st.bvz * DT;
+    const side = p.n < 0 ? -1 : 1, rel = tr.rel(p.s); let lim = tr.at(side < 0 ? tr.wallL : tr.wallR, p.s) - (tr.wallGive(p.s, side) ? 0.95 : 0.4); if (rel > PIT.wallA && rel < PIT.wallB && p.n > 0 && p.n < PIT.wallN) lim = Math.min(lim, PIT.wallN - PIT.wallHalf - 0.3);
+    const over = Math.abs(p.n) - lim; if (over > -0.15) { /* rubbing along the wall */ const v = dm.hypot(st.bvx, st.bvz), k = v > 1e-3 ? Math.max(0, v - 34 * DT) / v : 0; st.bvx *= k; st.bvz *= k; } if (over <= 0) return; const h = tr.headingAt(p.s), nx = dm.cos(h) * side, nz = -dm.sin(h) * side, v = st.bvx * nx + st.bvz * nz, back = Math.min(over, 0.03); st.bx -= nx * back; st.bz -= nz * back; if (v > 0) { const q = st.air > st.off ? 1 : 0.985; st.bvx = (st.bvx - nx * v) * q; st.bvz = (st.bvz - nz * v) * q; }
   }
   private collide() {
     const st = this.st, tr = this.track, rel = tr.rel(st.s);
@@ -388,7 +413,7 @@ export class Bike {
     const vn = wx * nx + wz * nz, into = left ? -vn : vn, dn = lim - st.n;
     // Tyres and foam give way. A bike that hits them hard ploughs in, and the more of the wall it has to shove aside the harder it is slowed.
     if (give && !st.crash && into > 5) { this.fall('barrier'); return; }
-    if (give && st.crash && deep < 0) { if (into > 0) { const k = Math.min(1, ((25 + 2 * into * into) * DT) / into), q = 1 - 3 * DT; st.vwx = (wx - nx * vn * k) * q; st.vwz = (wz - nz * vn * k) * q; st.spin += (left ? 1 : -1) * into * 0.25 * DT; } return; }
+    if (give && st.crash && deep < 0) { const v = dm.hypot(wx, wz), k = into > 0 ? Math.min(1, ((25 + 2 * into * into) * DT) / into) : 0, q = v > 1e-3 ? Math.max(0, v - (32 + 4 * v) * DT) / v : 0; /* dug in among the tyres, it is held back lengthways too */ st.vwx = (wx - nx * vn * k) * q; st.vwz = (wz - nz * vn * k) * q; if (into > 0) st.spin += (left ? 1 : -1) * into * 0.25 * DT; return; }
     const back = give && st.crash ? -deep * (left ? -1 : 1) : dn; st.x += nx * back; st.z += nz * back; st.n += back;
     if (into <= 0) return;
     const e = st.crash ? 1.25 : 1.05; wx -= nx * vn * e; wz -= nz * vn * e; wx *= 0.96; wz *= 0.96;

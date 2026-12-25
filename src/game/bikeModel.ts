@@ -10,7 +10,7 @@ import { Skeleton } from '@babylonjs/core/Bones/skeleton';
 import { RiderMotion, styleFor } from './riderMotion.ts';
 import { G, clamp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
 import { CRASHES, P, type BikeState } from '../sim/bike.ts';
-import { BODY, Fall } from './fall.ts';
+import { BODY, Fall, type Solid } from './fall.ts';
 import type { Track } from '../sim/track.ts';
 import { BIKE, FENDER, HELMET, SUIT } from './decals.ts';
 import { raceParts } from './parts.ts';
@@ -132,7 +132,7 @@ export class BikeModel {
   private tread(i: 0 | 1, lean: number) { const T = this.props.tread[i], k = Math.min(Math.abs(lean) / 0.05, T.length - 1.001), j = Math.floor(k); return lerp(T[j], T[j + 1], k - j); }
   /** Lifts a fallen bike until its lowest part rests on the road instead of sinking into it. */
   private settle(st: BikeState) {
-    const hop = 0.09 * clamp(st.vx / 25, 0, 1) * Math.abs(Math.sin(st.crashT * 7)) * Math.exp(-3 * st.crashT), low = this.lowest(st); this.root.position.y += hop - low * (low < 0 ? 1 : smoothstep(0, 0.5, st.crashT)); this.root.computeWorldMatrix(true);
+    const low = this.lowest(st); this.root.position.y -= low * (low < 0 ? 1 : smoothstep(0, 0.4, st.crashT)); this.root.computeWorldMatrix(true);
   }
   /** Height of the lowest part of the bike above the ground under it. */
   lowest(st: BikeState) {
@@ -143,16 +143,18 @@ export class BikeModel {
   /** The rider's body once it has come off the bike. */ fall: Fall | null = null; private hold: Record<string, [number, number, number, number, number, number]> = {};
   /** On the bike the rider is posed from the physics; after a fall the body moves on its own. */
   private ride(st: BikeState, dt: number, snap: boolean) {
-    if (!st.crash) { const back = !!this.fall; this.fall = null; this.poseRider(st, dt, snap || back); return; }
-    const late = st.crashT > 0.3 && (snap || !this.fall); if (!this.fall || snap) {
-      this.poseRider(st, 0, true); const cw = this.chassis.computeWorldMatrix(true), at = (n: string, up = 0, on = 0) => { const m = this.bones[this.kit.riderInfo.bones.indexOf(n)].getLocalMatrix(), r = this.rest[n]; return Vector3.TransformCoordinates(Vector3.TransformCoordinates(r.y.scale(up).add(r.z.scale(on)), m), cw); };
-      const pose: Record<string, Vector3> = {}; for (const n of BODY) pose[n] = n === 'neck' ? at('head') : n === 'head' ? at('head', 0.15) : n.startsWith('toe') ? at('ft' + n[3], -0.07, 0.15) : at(n);
+    if (!st.crash || !st.off) { const back = !!this.fall; this.fall = null; this.poseRider(st, dt, snap || back); return; }
+    if (!this.fall || snap) {
+      const late = st.off > 0.12; this.poseRider(st, 0, snap || late); const cw = this.chassis.computeWorldMatrix(true), at = (n: string, up = 0, on = 0) => { const m = this.bones[this.kit.riderInfo.bones.indexOf(n)].getLocalMatrix(), r = this.rest[n]; return Vector3.TransformCoordinates(Vector3.TransformCoordinates(r.y.scale(up).add(r.z.scale(on)), m), cw); };
+      const pose: Record<string, Vector3> = {}, plain: Record<string, Vector3> = {}, J = this.joint; for (const n of BODY) { pose[n] = n === 'neck' ? at('head') : n === 'head' ? at('head', 0.15) : n.startsWith('toe') ? at('ft' + n[3], -0.07, 0.15) : at(n); plain[n] = n === 'neck' ? J.head : n === 'head' ? J.head.add(V(0, 0.15, 0)) : n.startsWith('toe') ? J['ft' + n[3]].add(V(0, -0.07, 0.15)) : J[n]; }
       // Hands keep the angle to the forearm that they had on the bars.
       for (const s of ['L', 'R']) { const f = this.limbFrame(pose['ua' + s], pose['fa' + s], pose['ha' + s], Vector3.Up()), w = this.bones[this.kit.riderInfo.bones.indexOf('ha' + s)].getLocalMatrix(), R = this.rest['ha' + s], y = Vector3.TransformNormal(Vector3.TransformNormal(R.y, w), cw), x = Vector3.TransformNormal(Vector3.TransformNormal(R.x, w), cw), d = Vector3.Dot; this.hold[s] = [d(y, f.x), d(y, f.y), d(y, f.z), d(x, f.x), d(x, f.y), d(x, f.z)]; }
-      const slow = late ? 0 : 1; this.fall = new Fall(this.track, pose, { vx: st.vwx * slow, vz: st.vwz * slow, yaw: st.yaw, side: Math.sign(st.lean || 1), kind: late ? 'lowside' : CRASHES[st.crash] }); if (late) for (let i = 0; i < 60; i++) this.fall.update(1 / 30);
+      const kind = CRASHES[st.crash], roll = kind === 'overbars' ? 1.3 : kind === 'barrier' ? 1.1 : kind === 'highside' ? 0.5 : 0; this.fall = new Fall(this.track, pose, plain, { vx: late ? 0 : st.bvx, vz: late ? 0 : st.bvz, yaw: st.yaw, tip: late ? 0 : clamp(st.leanRate, -5, 5) * 0.6, up: late ? 0 : st.bup, roll: late ? 0 : roll, x: st.x, y: this.groundY, z: st.z });
+      if (late) for (let i = 0; i < 45; i++) { this.fall.guide = { x: st.bx, z: st.bz, vx: 0, vz: 0 }; this.fall.update(1 / 30); }
     }
-    const F = this.fall; F.bike.x = st.x; F.bike.z = st.z; F.bike.y = this.groundY + 0.25; F.bike.yaw = st.yaw; F.update(dt); this.poseFallen(F);
+    const F = this.fall, stop = Math.hypot(st.bvx, st.bvz) < 0.05; F.guide = { x: st.bx, z: st.bz, vx: stop ? 0 : st.bvx, vz: stop ? 0 : st.bvz }; F.solids = this.solids; F.update(dt); this.poseFallen(F);
   }
+  /** The bikes near this one, for its rider to land on or slide against. Set by the view. */ solids: Solid[] = [];
   private limbFrame(a: Vector3, m: Vector3, b: Vector3, spare: Vector3) { const y = b.subtract(m).normalize(), n = b.subtract(a).normalize(), o = m.subtract(a); o.subtractInPlace(n.scale(Vector3.Dot(o, n))); const x = o.lengthSquared() > 1e-5 ? Vector3.Cross(o, n) : Vector3.Cross(y, spare); return frame(y, x.lengthSquared() > 1e-9 ? x : V(1, 0.1, 0.1)); }
   /** Puts the skeleton on the points of a fallen body. */
   private poseFallen(F: Fall) {

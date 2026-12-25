@@ -24,8 +24,10 @@ export function* playInputs(runs: InputRun[]): Generator<BikeInput> {
 
 /** Pose stream for ghost and replay: positions, so it is correct even if another browser's dm.sin differs. */
 export const POSE_HZ = 30;
-const KEYS = ['t', 'x', 'z', 'yaw', 'vx', 'vy', 'lean', 'pitch', 'Y', 'compF', 'compR', 'steer', 'wf', 'wr', 'rpm', 'gear', 'throttle', 'brakeF', 'brakeR', 'tuck', 'crash', 'crashT', 's', 'n', 'slipR', 'ax', 'kerb'] as const;
-const W = KEYS.length;
+const KEYS = ['t', 'x', 'z', 'yaw', 'vx', 'vy', 'lean', 'pitch', 'Y', 'compF', 'compR', 'steer', 'wf', 'wr', 'rpm', 'gear', 'throttle', 'brakeF', 'brakeR', 'tuck', 'crash', 'crashT', 's', 'n', 'slipR', 'ax', 'kerb', 'leanRate', 'vwx', 'vwz', 'fallTo', 'off', 'air', 'bx', 'bz', 'bvx', 'bvz', 'bup'] as const;
+/** Layout before riders could come off: the first 27 columns only. Old saved laps are widened when read. */
+const W = KEYS.length, W_OLD = 27, STEP = new Set(['gear', 'crash', 'kerb', 'fallTo', 'air', 'bup']), BODY = new Set(['off', 'bx', 'bz', 'bvx', 'bvz']);
+const OFF = KEYS.indexOf('off');
 export class PoseTrack {
   data: number[] = [];
   push(st: BikeState) { for (const k of KEYS) this.data.push(st[k]); }
@@ -40,7 +42,7 @@ export class PoseTrack {
     const a = this.data[lo * W], b = this.data[hi * W], u = b > a ? (t - a) / (b - a) : 0;
     KEYS.forEach((k, j) => {
       const p = this.data[lo * W + j], q = this.data[hi * W + j];
-      out[k] = k === 'gear' || k === 'crash' || k === 'kerb' ? p : k === 'yaw' ? p + loopDelta(q, p, Math.PI * 2) * u : k === 's' && Math.abs(q - p) > 500 ? q : lerp(p, q, u);
+      out[k] = STEP.has(k) ? p : BODY.has(k) && (!this.data[lo * W + OFF] || !this.data[hi * W + OFF]) ? p : k === 'yaw' ? p + loopDelta(q, p, Math.PI * 2) * u : k === 's' && Math.abs(q - p) > 500 ? q : lerp(p, q, u);
     });
     return out;
   }
@@ -49,5 +51,5 @@ export class PoseTrack {
     for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
     return btoa(s);
   }
-  static decode(s: string) { const raw = atob(s), b = Uint8Array.from(raw, (c) => c.charCodeAt(0)), p = new PoseTrack(); if (b.length % (4 * W)) throw new Error('pose stream has a different layout'); p.data = Array.from(new Float32Array(b.buffer)); return p; }
+  static decode(s: string) { const raw = atob(s), b = Uint8Array.from(raw, (c) => c.charCodeAt(0)), p = new PoseTrack(), d = Array.from(new Float32Array(b.buffer)); const fits = (w: number) => { if (d.length % w) return false; for (let i = w; i < d.length; i += w) if (!(d[i] > d[i - w])) return false; return true; }; if (fits(W)) p.data = d; else if (fits(W_OLD)) for (let i = 0; i < d.length; i += W_OLD) p.data.push(...d.slice(i, i + W_OLD), ...new Array(W - W_OLD).fill(0)); else throw new Error('pose stream has a different layout'); return p; }
 }

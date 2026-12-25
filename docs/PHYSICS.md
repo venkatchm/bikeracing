@@ -11,7 +11,8 @@ This is a purpose-built motorcycle model for a game. It is **not** equivalent to
 - **Ride-height device.** Lowers the centre of mass by 35 mm on the grid and when driving out of a corner; releases at 187 km/h or on the brakes. It raises the wheelie limit from 1.16 to 1.23 g. It works by itself, in every class.
 - **Brakes.** Separate front and rear; the front lever is progressive.
 - **Road.** Hills with 45 m between lowest and highest point and slopes up to about 9%, camber, kerbs, runoff, grass, gravel.
-- **Falls.** Lowside, highside, over the bars, loop-out, barrier.
+- **Falls.** Lowside, highside, over the bars, loop-out, barrier. A falling bike topples like a hinged pole, slowly from upright and quickly from a deep lean, and a blow tips it away from the side it was struck. The rider stays on until its side is down, unless the fall throws them off first.
+- **Contact.** Each bike has an outline seen from above: 0.6 m wide across the bars and knees, a tyre's width at the ends, moved over with lean. Nothing happens until two outlines meet. Then both bikes are pushed apart at the point of contact, and a hard enough blow puts one or both down. Parts break at that point, or when the bike lands on its side. Riders on the road are solid too: bikes push them, and hitting one can bring a rider down.
 
 ## Approximated
 | Real thing | Here |
@@ -21,12 +22,12 @@ This is a purpose-built motorcycle model for a game. It is **not** equivalent to
 | Tyre carcass, profile, camber thrust | One normalised slip curve and a small camber term; lean does not move the contact patch |
 | Tyre temperature | One temperature per tyre. In Pro races tyres wear with distance and sliding, up to 17% less grip |
 | Rain | One wetness for the whole track. Asphalt keeps 78% of its grip, painted kerbs 62%; ABS brakes more gently. No puddles, no drying line, no tyre choice |
-| Crash damage | Speed and force of the blow decide which parts break and whether the race is over. Parts slide in a straight line to rest. Running over one gives a small sideways kick. Missing parts do not change handling; in Pro each fall costs 5% engine power, up to three times |
-| Fallen rider | A jointed body, for the picture only: it slides, tumbles and stops at walls, but other bikes do not collide with it and it never affects the race. |
+| Crash damage | Speed and force of the blow decide which parts break and whether the race is over. Parts are thrown in a short arc, bounce once or twice, then slide in a straight line to rest. Running over one gives a small sideways kick. Missing parts do not change handling; in Pro each fall costs 5% engine power, up to three times |
+| Fallen rider | The simulation treats the rider as one round body, 0.56 m across, that flies, slides, hits walls and is hit by bikes. The jointed figure you see follows that body. Its joints stop where a person's do and it has a little muscle tone, but its limbs do not affect the race |
 | Chain pull, anti-squat, frame flex, weave and wobble | Not modelled |
 | Aerodynamics | Drag (tucked or upright) and small winglet downforce; slipstream in races (up to 32% less drag within 26 m); no wind |
-| Sliding after a fall | A sliding body with friction, not a ragdoll |
-| Barriers | Tyres and foam slow the bike over the last 1.1 m and 0.8 m with a simple force that grows with speed. Above 5 m/s the rider falls. The tyres and foam you see moving are display only and do not push back |
+| Sliding after a fall | Bike and rider each slide with friction. The bike topples, turns and rests on its side; it cannot cartwheel. Bikes touch in plan view only, so one cannot ride up over another |
+| Barriers | Tyres and foam slow the bike over the last 1.1 m and 0.8 m with a simple force that grows with speed. Above 5 m/s the rider falls, and a bike dug in among the tyres is held back lengthways as well, so it stops within a few metres. The tyres and foam you see moving are display only and do not push back |
 | Knee slider | Touches the road and throws sparks on screen; adds no friction or support |
 
 ## Aids are aids
