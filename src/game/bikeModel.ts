@@ -9,7 +9,8 @@ import { Bone } from '@babylonjs/core/Bones/bone';
 import { Skeleton } from '@babylonjs/core/Bones/skeleton';
 import { RiderMotion, styleFor } from './riderMotion.ts';
 import { G, clamp, lerp, smoothstep, wrapAngle } from '../sim/math.ts';
-import { P, type BikeState } from '../sim/bike.ts';
+import { CRASHES, P, type BikeState } from '../sim/bike.ts';
+import { BODY, Fall } from './fall.ts';
 import type { Track } from '../sim/track.ts';
 import { BIKE, FENDER, HELMET, SUIT } from './decals.ts';
 import { raceParts } from './parts.ts';
@@ -51,7 +52,7 @@ export class BikeModel {
       if (!ghost && l < 2) for (const m of this.extras(scene, l)) { m.parent = this.chassis; m.isPickable = false; L.meshes.push(m); }
       this.meshes.push(...L.meshes); this.lods.push(L);
     }
-    this.setLod(0);
+    this.setLod(0); this.props = supports(kit, scene, look.lods[look.lods.length - 1], { chassis: this.chassis, fork: this.fork, lower: this.lower, fw: this.frontWheel, rw: this.rearWheel, swing: this.swing });
   }
   private rake = 0.35; private strips: ((bits: number) => void)[] = []; private tear: [number, Mesh][] = []; private bits = 0;
   /** Takes off the parts whose bits are set, or puts everything back with 0. */
@@ -113,23 +114,62 @@ export class BikeModel {
     const t = this.track, hd = t.headingAt(st.s), rel = wrapAngle(st.yaw - hd), cr = Math.cos(rel), bank = t.at(t.bank, st.s) * (Math.abs(st.n) < t.hw + 3 ? 1 : 0) * cr;
     const gy = t.heightAt(st.s, st.n), slope = ((t.at(t.elev, st.s + 2) - t.at(t.elev, st.s - 2)) / 4) * cr; this.groundY = gy;
     this.root.position.set(st.x, gy, st.z); this.root.rotation.set(-slope, st.yaw, 0);
-    const M = this.motion, plant = clamp(M.footL.x - M.footR.x, 0, 1), low = clamp(M.low.x, -0.2, 1.1); this.lean.rotation.z = -(st.lean + bank) + plant * (1 - M.trail) * 0.045; this.leanShown = st.lean;
+    const M = this.motion, plant = clamp(M.footL.x - M.footR.x, 0, 1), low = clamp(M.low.x, -0.2, 1.1); const down = st.crash ? smoothstep(0, 0.5, st.crashT) : 0, laid = st.crash ? Math.sign(st.lean || 1) * Math.min(Math.abs(st.lean), this.props.rest[st.lean < 0 ? 0 : 1]) : st.lean;
+    this.lean.rotation.z = -(laid + bank) + plant * (1 - M.trail) * 0.045; this.leanShown = st.lean;
     const L = P.a + P.b, sagF = (P.m * G * P.b) / L / P.kf, sagR = (P.m * G * P.a) / L / P.kr, heave = st.Y - gy - P.h, pr = st.pitch - slope;
     // The chassis pitches about the centre of mass; each wheel then droops or compresses back to its own contact.
-    const down = st.crash ? smoothstep(0, 0.5, st.crashT) : 0;
-    this.chassis.rotation.x = -pr - low * 0.012; this.chassis.position.set(0, -low * 0.042 + clamp(heave, -0.12, 1.5) * (1 - down) + P.h - P.h * Math.cos(pr) + down * 0.12, P.h * Math.sin(pr));
+    this.chassis.rotation.x = -pr - low * 0.012; this.chassis.position.set(0, -low * 0.042 + clamp(heave, -0.12, 1.5) * (1 - down) + P.h - P.h * Math.cos(pr), P.h * Math.sin(pr));
     const cF = clamp(st.compF, -0.0, 0.14) - sagF + low * 0.034, cR = clamp(st.compR, -0.0, 0.14) - sagR + low * 0.05;
     this.lower.position.y = cF / Math.cos(this.rake); this.fork.rotation.y = st.steer + this.motion.bar; this.swing.rotation.x = cR / 0.42;
     this.spinF += (st.wf * dt) % 6.283; this.spinR += (st.wr * dt) % 6.283; this.frontWheel.rotation.x = this.spinF; this.rearWheel.rotation.x = this.spinR;
-    this.poseRider(st, dt, snap); const cw = this.chassis.computeWorldMatrix(true);
+    if (st.crash) this.settle(st); else { const rear = this.tread(1, st.lean), e = (this.tread(0, st.lean) - rear) / L; this.root.position.y += rear + P.b * e; this.root.rotation.x -= e; }
+    this.ride(st, dt, snap); const cw = this.chassis.computeWorldMatrix(true);
     Vector3.TransformCoordinatesToRef(V(0.158, 0.42, -0.6), cw, this.exhaust); Vector3.TransformCoordinatesToRef(V(0, 0.02, -P.b), this.lean.computeWorldMatrix(true), this.rearContact);
+  }
+
+  private props: Props;
+  /** A tyre is round across its tread, so a leaning bike stands on the tyre's shoulder, a little higher than on its middle. */
+  private tread(i: 0 | 1, lean: number) { const T = this.props.tread[i], k = Math.min(Math.abs(lean) / 0.05, T.length - 1.001), j = Math.floor(k); return lerp(T[j], T[j + 1], k - j); }
+  /** Lifts a fallen bike until its lowest part rests on the road instead of sinking into it. */
+  private settle(st: BikeState) {
+    const hop = 0.09 * clamp(st.vx / 25, 0, 1) * Math.abs(Math.sin(st.crashT * 7)) * Math.exp(-3 * st.crashT), low = this.lowest(st); this.root.position.y += hop - low * (low < 0 ? 1 : smoothstep(0, 0.5, st.crashT)); this.root.computeWorldMatrix(true);
+  }
+  /** Height of the lowest part of the bike above the ground under it. */
+  lowest(st: BikeState) {
+    const t = this.track, h = t.headingAt(st.s), sx = Math.sin(h), cz = Math.cos(h), at = new Vector3(); this.root.computeWorldMatrix(true); this.lean.computeWorldMatrix(true); this.chassis.computeWorldMatrix(true); let low = 9;
+    for (const { node, pts, bit } of this.props.sets) { if (bit & this.bits) continue; for (const q of [this.fork, this.lower, this.swing]) q.computeWorldMatrix(true); const m = node.computeWorldMatrix(true); for (const p of pts) { Vector3.TransformCoordinatesToRef(p, m, at); const dx = at.x - st.x, dz = at.z - st.z; low = Math.min(low, at.y - t.heightAt(st.s + dx * sx + dz * cz, st.n + dx * cz - dz * sx)); } }
+    return low;
+  }
+  /** The rider's body once it has come off the bike. */ fall: Fall | null = null; private hold: Record<string, [number, number, number, number, number, number]> = {};
+  /** On the bike the rider is posed from the physics; after a fall the body moves on its own. */
+  private ride(st: BikeState, dt: number, snap: boolean) {
+    if (!st.crash) { const back = !!this.fall; this.fall = null; this.poseRider(st, dt, snap || back); return; }
+    const late = st.crashT > 0.3 && (snap || !this.fall); if (!this.fall || snap) {
+      this.poseRider(st, 0, true); const cw = this.chassis.computeWorldMatrix(true), at = (n: string, up = 0, on = 0) => { const m = this.bones[this.kit.riderInfo.bones.indexOf(n)].getLocalMatrix(), r = this.rest[n]; return Vector3.TransformCoordinates(Vector3.TransformCoordinates(r.y.scale(up).add(r.z.scale(on)), m), cw); };
+      const pose: Record<string, Vector3> = {}; for (const n of BODY) pose[n] = n === 'neck' ? at('head') : n === 'head' ? at('head', 0.15) : n.startsWith('toe') ? at('ft' + n[3], -0.07, 0.15) : at(n);
+      // Hands keep the angle to the forearm that they had on the bars.
+      for (const s of ['L', 'R']) { const f = this.limbFrame(pose['ua' + s], pose['fa' + s], pose['ha' + s], Vector3.Up()), w = this.bones[this.kit.riderInfo.bones.indexOf('ha' + s)].getLocalMatrix(), R = this.rest['ha' + s], y = Vector3.TransformNormal(Vector3.TransformNormal(R.y, w), cw), x = Vector3.TransformNormal(Vector3.TransformNormal(R.x, w), cw), d = Vector3.Dot; this.hold[s] = [d(y, f.x), d(y, f.y), d(y, f.z), d(x, f.x), d(x, f.y), d(x, f.z)]; }
+      const slow = late ? 0 : 1; this.fall = new Fall(this.track, pose, { vx: st.vwx * slow, vz: st.vwz * slow, yaw: st.yaw, side: Math.sign(st.lean || 1), kind: late ? 'lowside' : CRASHES[st.crash] }); if (late) for (let i = 0; i < 60; i++) this.fall.update(1 / 30);
+    }
+    const F = this.fall; F.bike.x = st.x; F.bike.z = st.z; F.bike.y = this.groundY + 0.25; F.bike.yaw = st.yaw; F.update(dt); this.poseFallen(F);
+  }
+  private limbFrame(a: Vector3, m: Vector3, b: Vector3, spare: Vector3) { const y = b.subtract(m).normalize(), n = b.subtract(a).normalize(), o = m.subtract(a); o.subtractInPlace(n.scale(Vector3.Dot(o, n))); const x = o.lengthSquared() > 1e-5 ? Vector3.Cross(o, n) : Vector3.Cross(y, spare); return frame(y, x.lengthSquared() > 1e-9 ? x : V(1, 0.1, 0.1)); }
+  /** Puts the skeleton on the points of a fallen body. */
+  private poseFallen(F: Fall) {
+    const inv = this.chassis.computeWorldMatrix(true).clone().invert(), A = F.at, L = (v: Vector3) => Vector3.TransformCoordinates(v, inv), D = (v: Vector3) => Vector3.TransformNormal(v, inv), set = (n: string, p: Vector3, y: Vector3, x: Vector3) => this.setBone(n, L(p), D(y).normalize(), D(x)), hips = A.thR.subtract(A.thL).normalize(), wide = A.uaR.subtract(A.uaL).normalize();
+    set('pelvis', A.pelvis, A.spine.subtract(A.pelvis), hips); set('spine', A.spine, A.chest.subtract(A.spine), hips.add(wide)); set('chest', A.chest, A.neck.subtract(A.chest), wide); set('head', A.neck, A.head.subtract(A.neck), wide);
+    for (const s of ['L', 'R']) {
+      const back = Vector3.Cross(wide, A.neck.subtract(A.chest)).scale(-1), arm = this.limbFrame(A['ua' + s], A['fa' + s], A['ha' + s], back), h = this.hold[s], mix = (i: number) => arm.x.scale(h[i]).add(arm.y.scale(h[i + 1])).add(arm.z.scale(h[i + 2])); set('ua' + s, A['ua' + s], A['fa' + s].subtract(A['ua' + s]), arm.x); set('fa' + s, A['fa' + s], arm.y, arm.x); const tip = mix(0); if (A['ha' + s].y - this.groundY < 0.2) tip.y = Math.max(tip.y, 0.05); set('ha' + s, A['ha' + s], tip, mix(3));
+      const leg = this.limbFrame(A['th' + s], A['sh' + s], A['ft' + s], hips); set('th' + s, A['th' + s], A['sh' + s].subtract(A['th' + s]), leg.x); set('sh' + s, A['sh' + s], leg.y, leg.x); const toe = A['toe' + s].subtract(A['ft' + s]).normalize(), x = Vector3.Cross(A['sh' + s].subtract(A['ft' + s]), toe); if (x.lengthSquared() < 1e-6) x.copyFrom(hips); set('ft' + s, A['ft' + s], Vector3.Cross(toe, x), x);
+    }
+    Vector3.LerpToRef(A.neck, A.head, 0.8, this.eye);
   }
 
   private beat = 0;
   private poseRider(st: BikeState, dt: number, snap: boolean) {
     this.beat += dt;
     const J = this.joint, M = this.motion, S = M.style, W = this.chassis.computeWorldMatrix(true).m, gy = this.groundY; M.update(st, this.track, W[13] - gy + W[5] * 0.9, dt, snap);
-    const f = M.fall, h = clamp(M.hip.x, -1.1, 1.1) * S.hang, s = clamp(M.torso.x, -1.08, 1.08) * S.hang, a = Math.min(1, Math.abs(s)), ah = Math.min(1, Math.abs(h)), sg = Math.sign(s) || 1, br = clamp(M.brake.x, 0, 1.1), joy = this.joy * (1 - f), tk = clamp(M.tuck.x, 0, 1.05) * (1 - joy), dr = M.drive.x, leg = clamp(M.leg.x, 0, 1.05) * (1 - f), steer = st.steer + M.bar;
+    const h = clamp(M.hip.x, -1.1, 1.1) * S.hang, s = clamp(M.torso.x, -1.08, 1.08) * S.hang, a = Math.min(1, Math.abs(s)), ah = Math.min(1, Math.abs(h)), sg = Math.sign(s) || 1, br = clamp(M.brake.x, 0, 1.1), joy = this.joy, tk = clamp(M.tuck.x, 0, 1.05) * (1 - joy), dr = M.drive.x, leg = clamp(M.leg.x, 0, 1.05), steer = st.steer + M.bar;
     // World up seen from the bike, and the height above the road of a point on it.
     const up = V(W[1], W[5], W[9]), high = (p: Vector3) => p.x * W[1] + p.y * W[5] + p.z * W[9] + W[13] - gy;
     const pel = V(h * 0.205, 0.94 - ah * 0.05 + br * 0.012, -0.335 - tk * 0.095 + br * 0.045 * (1 - tk) - ah * 0.045 - dr * (1 - tk) * 0.02);
@@ -137,8 +177,7 @@ export class BikeModel {
     const cr = clamp(M.crouch.x, 0, 1.05) * (1 - tk) * (1 - a); sh.y -= cr * 0.105; sh.z += cr * 0.1; pel.z += cr * 0.045; pel.x -= clamp(M.footL.x - M.footR.x, 0, 1) * (1 - M.trail) * 0.02;
     if (joy) { sh.y += 0.13 * joy; sh.z -= 0.13 * joy; } sh.x += M.nx + leg * M.legSide * 0.035; sh.y += M.bob.x + M.ny; sh.z += M.surge.x; pel.y += M.bob.x * 0.3; pel.z += M.surge.x * 0.4;
     // The low shoulder stays clear of the road however far the bike leans.
-    const clear = high(sh.add(V(sg * 0.16, -0.09, 0.02))) - 0.15; { const need = f < 0.5 ? Math.max(0, -clear) : 0; M.held = snap ? need : Math.max(need - 0.03, M.held + (need - M.held) * (1 - Math.exp(-4 * dt))); sh.addInPlace(up.scale(M.held)); }
-    if (f > 0.01) { const off = -Math.sign(st.lean || 1) * f; pel.addInPlace(V(off * 0.5, -0.1 * f, -0.75 * f)); sh.addInPlace(V(off * 0.75, -0.1 * f, -0.7 * f)); }
+    const clear = high(sh.add(V(sg * 0.16, -0.09, 0.02))) - 0.15; { const need = Math.max(0, -clear); M.held = snap ? need : Math.max(need - 0.03, M.held + (need - M.held) * (1 - Math.exp(-4 * dt))); sh.addInPlace(up.scale(M.held)); }
     const roll = s * 0.62 - h * 0.05, dir = sh.subtract(pel).normalize(), rollX = V(Math.cos(roll), -Math.sin(roll), -s * 0.22), right = rollX.subtract(dir.scale(Vector3.Dot(rollX, dir))).normalize(), back = Vector3.Cross(right, dir).normalize(); if (back.y < 0) back.scaleInPlace(-1);
     // A rounded back: the lower spine is more upright than the chest. The pelvis turns less than the shoulders.
     const curl = 0.24 + 0.16 * tk + 0.08 * a - br * 0.06, d0 = dir.add(back.scale(curl)).normalize(), d1 = d0.add(dir).normalize(), d2 = dir.subtract(back.scale(curl * 0.9)).normalize(), go = (from: Vector3, d: Vector3, a1: string, b1: string) => from.add(d.scale(J[b1].y - J[a1].y)), hipR = Vector3.Lerp(V(Math.cos(h * 0.35), -Math.sin(h * 0.35), -h * 0.3), right, 0.3).normalize();
@@ -151,18 +190,16 @@ export class BikeModel {
       const J0 = J['ua' + n], rel = J0.subtract(J.chest), reach = x === sg ? a * 0.02 : 0, sp = chest.add(right.scale(rel.x)).add(d2.scale(rel.y - 0.012 + reach)).add(Vector3.Cross(right, d2).scale(rel.z)), inside = x === sg ? a : 0, outside = x === sg ? 0 : a;
       const grip = V(x * 0.237, 0.879, 0.487), hd = A3(this.kit.bikeInfo.head), ax = A3(this.kit.bikeInfo.steer), gr = Vector3.TransformCoordinates(grip.subtract(hd), Matrix.RotationAxis(ax, steer)).add(hd), hand = this.kit.riderInfo.hand, off = V(-x * hand.grip[0], hand.grip[1], hand.grip[2]);
       if (joy && x < 0) gr.copyFrom(Vector3.Lerp(gr, sh.add(V(-0.3, 0.5 + 0.09 * Math.sin(this.beat * 11), 0.12)), joy));
-      if (f > 0.01) gr.copyFrom(Vector3.Lerp(gr, sh.add(V(x * 0.42, -0.12, 0.2)), f));
       const wrists = lerp(-0.12, 0.02, tk) - inside * 0.12 + (x > 0 ? M.twist.x * 0.26 - 0.1 : 0), inb = V(-x, 0, -steer).add(V(0, 0.08 + inside * 0.25, 0)).normalize(), toG = gr.subtract(sp).normalize(), fwd = V(toG.x * 0.35, wrists + toG.y * 0.35, 1).normalize(), rf = this.rest['ha' + n], pf = frame(fwd, inb), o = off.subtract(J['ha' + n]), wrist = gr.subtract(pf.x.scale(Vector3.Dot(o, rf.x))).subtract(pf.y.scale(Vector3.Dot(o, rf.y))).subtract(pf.z.scale(Vector3.Dot(o, rf.z)));
       const l1 = J0.subtract(J['fa' + n]).length(), l2 = J['fa' + n].subtract(J['ha' + n]).length(), ow = 0.6 + br * 0.3 + (1 - tk) * 0.15 + cr * 0.6, rest = V(x * (ow + outside * 0.2), -0.6 + outside * 0.45 + br * 0.15, -0.3), drop = V(x * 0.75, -0.95, -0.25).subtract(rest).scaleInPlace(inside * S.elbow).addInPlace(rest);
-      this.limb('ua' + n, 'fa' + n, sp, wrist, l1, l2, this.lift(sp, wrist, l1, l2, drop, V(x, 0.7, -0.3), inside > 0.2 && f < 0.5 ? 0.075 : -9, high)); this.setBone('ha' + n, wrist, fwd, inb);
+      this.limb('ua' + n, 'fa' + n, sp, wrist, l1, l2, this.lift(sp, wrist, l1, l2, drop, V(x, 0.7, -0.3), inside > 0.2 ? 0.075 : -9, high)); this.setBone('ha' + n, wrist, fwd, inb);
       const off1 = x === M.legSide ? leg : 0, inH = x === (Math.sign(h) || 1) ? ah : 0, outH = x === (Math.sign(h) || 1) ? 0 : ah, hj = J['th' + n], hr2 = hj.subtract(J.pelvis), hip = pel.add(hipR.scale(hr2.x)).add(V(0, hr2.y, 0)), ank = V(x * (0.205 + inH * 0.02), 0.5 + inH * 0.012, -0.41 - inH * 0.02), t1 = hj.subtract(J['sh' + n]).length(), t2 = J['sh' + n].subtract(J['ft' + n]).length();
       if (off1 > 0) { ank.copyFrom(Vector3.Lerp(ank, V(x * 0.5, 0.24, -0.27), off1)); const g = high(ank) - 0.13; if (g < 0) ank.addInPlace(up.scale(-g)); }
-      const foot = clamp((n === 'L' ? M.footL : M.footR).x, 0, 1) * (1 - f);
+      const foot = clamp((n === 'L' ? M.footL : M.footR).x, 0, 1);
       if (foot > 0.01) { const to = V(x * (0.33 + M.trail * 0.03), 0.16, lerp(-0.2, -0.62, M.trail)); to.addInPlace(up.scale(lerp(0.118, 0.17, M.trail) - high(to))); ank.copyFrom(Vector3.Lerp(ank, to, foot)); }
-      if (f > 0.01) ank.addInPlace(V(-Math.sign(st.lean || 1) * 0.5 * f, -0.12 * f, -0.75 * f - 0.25 * f));
-      const kn = V(x * (0.3 + inH * 1.75 - outH * 0.14 + off1 * 0.25 + foot * 0.25), 0.1 - inH * 0.4, 1); this.limb('th' + n, 'sh' + n, hip, ank, t1, t2, this.lift(hip, ank, t1, t2, kn, V(x * 0.5, 0.9, 0.8), inH > 0.2 && f < 0.5 ? 0.075 : -9, high));
+      const kn = V(x * (0.3 + inH * 1.75 - outH * 0.14 + off1 * 0.25 + foot * 0.25), 0.1 - inH * 0.4, 1); this.limb('th' + n, 'sh' + n, hip, ank, t1, t2, this.lift(hip, ank, t1, t2, kn, V(x * 0.5, 0.9, 0.8), inH > 0.2 ? 0.075 : -9, high));
       // At full lean the slider goes down onto the road and stays there, skimming it.
-      if (x === (Math.sign(h) || 1)) { const w = smoothstep(0.6, 0.72, Math.abs(this.leanShown)) * smoothstep(0.35, 0.7, inH) * (x * this.leanShown > 0 && f < 0.1 ? 1 : 0); this.scrape = 0; if (w > 0) { const knee = this.kneeDown(hip, ank, t1, t2, this.lift(hip, ank, t1, t2, kn, V(x * 0.5, 0.9, 0.8), 0.075, high), x, SLIDER, high, w); this.limb('th' + n, 'sh' + n, hip, ank, t1, t2, knee.pole); const p = Vector3.TransformCoordinates(knee.at, this.chassis.computeWorldMatrix(true)); this.slider.set(p.x, gy + 0.012, p.z); this.scrape = st.vx > 6 ? smoothstep(SLIDER + 0.03, SLIDER + 0.006, high(knee.at)) : 0; } }
+      if (x === (Math.sign(h) || 1)) { const w = smoothstep(0.6, 0.72, Math.abs(this.leanShown)) * smoothstep(0.35, 0.7, inH) * (x * this.leanShown > 0 ? 1 : 0); this.scrape = 0; if (w > 0) { const knee = this.kneeDown(hip, ank, t1, t2, this.lift(hip, ank, t1, t2, kn, V(x * 0.5, 0.9, 0.8), 0.075, high), x, SLIDER, high, w); this.limb('th' + n, 'sh' + n, hip, ank, t1, t2, knee.pole); const p = Vector3.TransformCoordinates(knee.at, this.chassis.computeWorldMatrix(true)); this.slider.set(p.x, gy + 0.012, p.z); this.scrape = st.vx > 6 ? smoothstep(SLIDER + 0.03, SLIDER + 0.006, high(knee.at)) : 0; } }
       const toe = 0.42 + tk * 0.15 + inH * 0.2 - outH * 0.05 - off1 * 0.55 - foot * lerp(0.3, -0.35, M.trail) - (n === 'L' ? M.toe.x : 0) - (n === 'R' ? M.brake.x * 0.05 : 0), spl = x * (0.06 + inH * 0.45 + off1 * 0.2); this.setBone('ft' + n, ank, V(Math.sin(toe) * Math.sin(spl), Math.cos(toe), Math.sin(toe) * Math.cos(spl)), V(Math.cos(spl), 0, -Math.sin(spl)));
     }
     const cw = this.chassis.computeWorldMatrix(true), ey = hb.add(hu.scale(0.13)).add(hf.scale(0.13)); Vector3.TransformCoordinatesToRef(Vector3.Lerp(ey, V(0, 1.22, 0.16), 0.55 * a), cw, this.eye);
@@ -189,3 +226,19 @@ const ANKLE = 0.12;
 const SLIDER = 0.085;
 /** Right-angled axes with y along the bone and x as near as possible to the hint. */
 function frame(y: Vector3, hint: Vector3) { const x = hint.subtract(y.scale(Vector3.Dot(hint, y))).normalize(), z = Vector3.Cross(x, y).normalize(); return { o: Vector3.Zero(), x, y: y.clone(), z }; }
+
+/** Outermost points of a bike, by moving part, and how far it can lie over to each side before its bodywork touches: left, right. */
+interface Props { sets: { node: TransformNode; pts: Vector3[]; /** Not there once this part has been lost. */ bit: number }[]; rest: [number, number]; /** Front and rear: how far the tyre's shoulder would sink at each 0.05 rad of lean if the bike turned about the middle of the tread. */ tread: [number[], number[]] }
+function supports(kit: Kit, scene: Scene, lod: number, nodes: Record<string, TransformNode>): Props {
+  const sets: Props['sets'] = [], rest: [number, number] = [1.42, 1.42], tread: Props['tread'] = [[], []]; nodes.chassis.parent!.computeWorldMatrix(true); const home = (nodes.chassis.parent as TransformNode).computeWorldMatrix(true).clone().invert();
+  for (const g of GROUPS) {
+    const node = nodes[g], wheel = g === 'fw' || g === 'rw', src = kit.mesh(scene, `${g}.${lod}`, 'probe'), raw = src.getVerticesData('position')!, turn = g === 'fork' || g === 'lower' || g === 'fw' ? Matrix.RotationX(Math.atan2(-kit.bikeInfo.steer[2], kit.bikeInfo.steer[1])) : Matrix.Identity(), all: Vector3[] = [], keep = new Set<Vector3>(); src.dispose(); for (let i = 0; i < raw.length; i += 3) all.push(Vector3.TransformCoordinates(V(raw[i], raw[i + 1], raw[i + 2]), turn));
+    const far = (d: Vector3) => { let b = all[0], m = -1e9; for (const p of all) { const k = p.x * d.x + p.y * d.y + p.z * d.z; if (k > m) { m = k; b = p; } } keep.add(b); };
+    if (wheel) for (let i = 0; i < 20; i++) for (const x of [-0.7, 0, 0.7]) far(V(x, Math.sin(i * 0.314159), Math.cos(i * 0.314159))); else for (let i = 0; i < 48; i++) { const y = 1 - (2 * (i + 0.5)) / 48, q = Math.sqrt(1 - y * y), a = i * 2.39996; far(V(q * Math.cos(a), y, q * Math.sin(a))); }
+    if (g !== 'chassis') { node.parent && (node.parent as TransformNode).computeWorldMatrix(true); } const m = node.computeWorldMatrix(true).multiply(home), P0 = [...keep]; sets.push({ node, pts: P0, bit: g === 'fw' ? 32 : 0 });
+    if (wheel) { const at = all.map((p) => Vector3.TransformCoordinates(p, m)), T = tread[g === 'fw' ? 0 : 1]; for (let k = 0; k <= 26; k++) { const c = Math.cos(k * 0.05), q = Math.sin(k * 0.05); let low = 0; for (const p of at) low = Math.max(low, Math.abs(p.x) * q - p.y * c); T.push(low); } for (let k = 26; k >= 0; k--) T[k] = Math.max(0, T[k] - T[0]); }
+    if (!wheel) for (const p of P0) { const q = Vector3.TransformCoordinates(p, m); if (Math.abs(q.x) > 0.08) { const k = q.x < 0 ? 0 : 1; rest[k] = Math.min(rest[k], Math.atan2(q.y, Math.abs(q.x))); } }
+  }
+  // Wing tips stick out further than anything else until they snap off. Once down, a bike rocks a little past first touch.
+  sets.push({ node: nodes.chassis, pts: [V(-0.232, 0.306, 0.31)], bit: 1 }, { node: nodes.chassis, pts: [V(0.232, 0.306, 0.31)], bit: 2 }); rest[0] += 0.14; rest[1] += 0.14; return { sets, rest, tread };
+}

@@ -81,10 +81,11 @@ export class Walls {
   /** Tyres and foam moved out of place, for tests. */
   get moved() { let tyres = 0, foam = 0, far = 0; for (const g of this.groups) for (const q of g.tyres) if (q.moved) { const d = Math.hypot(q.x - q.x0, q.y - q.y0, q.z - q.z0); if (d > 0.1) tyres++; far = Math.max(far, d); } for (const f of this.foams) for (const p of f.posts) foam = Math.max(foam, p.d); return { tyres, far, foam, awake: this.awake.length, total: this.groups.reduce((a, g) => a + g.tyres.length, 0) }; }
 
-  update(dt: number, cam: Vector3, fov: number, bikes: WallBike[]) {
+  update(dt: number, cam: Vector3, fov: number, bikes: (WallBike | null)[]) {
     const zoom = 1.05 / Math.max(0.05, fov); for (const g of this.groups) { const d = Math.max(0, Math.hypot(g.cx - cam.x, g.cz - cam.z) - 9) / Math.min(zoom, 5), near = d < this.reach, far = !near && d < 900; if (g.near.isEnabled(false) !== near) g.near.setEnabled(near); if (g.far.isEnabled(false) !== far) g.far.setEnabled(far); }
     if (dt <= 0) return; dt = Math.min(dt, 0.05); const t = this.t;
     bikes.forEach((b, i) => {
+      if (!b) { this.last.delete(i); return; }
       const old = this.last.get(i), jump = !old || Math.hypot(b.x - old.x, b.z - old.z) > 6; this.last.set(i, { x: b.x, z: b.z }); if (jump) return; const side = b.n < 0 ? -1 : 1, W = t.at(side < 0 ? t.wallL : t.wallR, b.s), room = W - FACE - Math.abs(b.n); if (room > 1.8) return;
       const vx = (b.x - old.x) / dt, vz = (b.z - old.z) / dt, kind = t.wallKind(b.s, side); if (kind === 'foam') this.bend(b, side, W, dt, i === 0); else if (kind === 'tyres') this.ram(b, vx, vz, i === 0);
     });
@@ -103,7 +104,7 @@ export class Walls {
     for (const g of this.groups) { if (Math.hypot(g.cx - b.x, g.cz - b.z) > 22) continue; for (const q of g.tyres) {
       const dx = q.x - b.x, dz = q.z - b.z; if (dx * dx + dz * dz > 2.6 || q.y - gy > 1.05) continue; const u = clamp(dx * fx + dz * fz, -half, half); let nx = dx - fx * u, nz = dz - fz * u; const d = Math.hypot(nx, nz); if (d >= rad) continue; if (d < 1e-4) { nx = 1; nz = 0; } else { nx /= d; nz /= d; }
       const into = Math.max(0, (vx - q.vx) * nx + (vz - q.vz) * nz), pen = rad - d; if (!q.awake && pen < 0.015 && into < 0.5) continue; this.wake(q); q.x += nx * pen; q.z += nz * pen; const k = Math.min(16, into) * (0.75 + 0.35 * this.rnd()), up = Math.max(0, (q.y - q.g) / (H * LAYERS)); if (me && into > 1.5) this.hit = Math.max(this.hit, into);
-      q.vx += nx * k; q.vz += nz * k; { const sp = Math.hypot(q.vx, q.vz); if (sp > 9) { q.vx *= 9 / sp; q.vz *= 9 / sp; } } if (into > 2) { q.vy += Math.min(5.5, into * (0.1 + 0.36 * up) * this.rnd()); q.ax = nz; q.az = -nx; q.w += Math.min(11, into * 0.9) * (this.rnd() - 0.25) * up; }
+      q.vx += nx * k; q.vz += nz * k; { /* bolted in stacks, so a hit shoves them rather than firing them across the track */ const sp = Math.hypot(q.vx, q.vz), top = 3.2 + 2.6 * up; if (sp > top) { q.vx *= top / sp; q.vz *= top / sp; } } if (into > 2) { q.vy = Math.min(2.6, q.vy + Math.min(2.6, into * (0.04 + 0.16 * up) * this.rnd())); q.ax = nz; q.az = -nx; q.w += Math.min(6, into * 0.5) * (this.rnd() - 0.25) * up; }
     } }
   }
   private tick(h: number) {

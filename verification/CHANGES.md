@@ -34,3 +34,6 @@ The project owner asked for the pit-to-track start to go. No threshold in `crite
 | 15 race scenarios and 3 browser tests added, limits in `race-criteria.ts` | New |
 | `race/parked-player-is-avoided` first asked for 700 m within 30 s and failed for two rivals. They really were stuck, which was fixed in the game. The check then still failed because 30 s includes the wait for the lamps, so it now asks that every rival is 400 m along and moving faster than 43 km/h | States what "not stuck" means instead of a guessed distance |
 
+
+## Falls drawn properly
+No criterion changed and no riding physics changed. The picture of a fallen bike used to turn about its tyre contact point, so its lower side sank into the road and the rider stayed fixed to it; at full lean the rear tyre also sank about 4 cm. The bike now rests on its own shape, and the rider is a separate jointed body (`src/game/fall.ts`). 17 unit tests and one browser test were added: nothing may go below the road, limbs keep their length, and the body must come to rest lying down inside the walls. The body is for the picture only: other bikes do not collide with it.

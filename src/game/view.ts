@@ -21,6 +21,7 @@ import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { BikeState } from '../sim/bike.ts';
 import { clamp, damp, lerp, loopDelta, smoothstep } from '../sim/math.ts';
 import type { RaceLine } from '../sim/raceline.ts';
+import type { WallBike } from './walls.ts';
 import type { Track } from '../sim/track.ts';
 import { BikeModel } from './bikeModel.ts';
 import { TEAMS, type Kit } from './models.ts';
@@ -135,10 +136,12 @@ export class View {
     }
     this.fov = mode === 'cine' ? damp(this.fov, fov, 5, dt) : this.first ? fov : damp(this.fov, fov, 4, dt); cam.fov = this.fov; this.blurK = mode === 'cine' || mode === 'orbit' ? 0 : 0.11 * smoothstep(0.38, 1, sp) * clamp(shake * 1.4, 0, 1); this.first = false;
     this.weather.update(dt, cam.position, [{ p: b.rearContact, m: b, q: st }, ...this.field_.map((q, i) => ({ p: this.rivals[i]?.rearContact, m: this.rivals[i], q }))].filter((o) => o.p && !o.q.crash && o.m.root.isEnabled(false) && Math.hypot(o.q.x - cam.position.x, o.q.z - cam.position.z) < 90).map((o) => ({ p: o.p, vx: Math.sin(o.q.yaw) * o.q.vx, vz: Math.cos(o.q.yaw) * o.q.vx })), snap); this.world.marshals.update(dt);
-    this.slide(dt, st); this.world.walls.update(dt, cam.position, cam.fov, this.field_.length && this.rivals.length ? [st, ...this.field_] : [st]);
+    this.slide(dt, st); this.world.walls.update(dt, cam.position, cam.fov, this.field_.length && this.rivals.length ? [st, ...this.field_, ...this.bodies()] : [st, ...this.bodies()]);
     this.world.crowd?.update(dt, this.hype); const ah = mode === 'cine' || mode === 'orbit' ? 0 : this.shadowAhead; if (this.shadow) this.sun.position = new Vector3(st.x + fx * ah, b.groundY + 0.4, st.z + fz * ah).subtract(this.down.scale(18));
     const sf = this.track.surfaceAt(st.s, st.n), loose = (sf === 'gravel' || sf === 'grass') && v > 4, spin = st.slipR > 1.25 && v > 3 && !st.crash; (this.smoke.emitter as Vector3).copyFrom(st.crash ? new Vector3(st.x, b.groundY + 0.1, st.z) : b.rearContact); this.smoke.emitRate = loose ? 90 : spin ? 70 : st.crash && v > 3 ? 60 : 0; const c = loose ? (sf === 'gravel' ? [0.72, 0.64, 0.5] : [0.5, 0.46, 0.32]) : [0.8, 0.8, 0.82]; this.smoke.color1 = new Color4(c[0], c[1], c[2], loose ? 0.42 : 0.26); this.smoke.color2 = new Color4(c[0] * 0.9, c[1] * 0.9, c[2] * 0.9, 0.2); this.smoke.colorDead = new Color4(c[0], c[1], c[2], 0);
   }
+  /** Fallen riders, who also move whatever they slide into. */
+  private bodies(): (WallBike | null)[] { return [this.bike, ...this.rivals.slice(0, this.field_.length)].map((m) => (m.fall && !m.fall.asleep && m.root.isEnabled(false) ? { x: m.fall.x, z: m.fall.z, yaw: m.root.rotation.y, ...m.fall.place, crash: 1, vx: m.fall.speed } : null)); }
   setGhost(st: BikeState | null, dt: number, me: BikeState) { const near = st ? Math.hypot(st.x - me.x, st.z - me.z) : 0; this.ghost.setEnabled(!!st && near > 1.4 && near < 400); if (st) this.ghost.update(st, dt); }
   render() { this.scene.render(); }
   async ready() { for (let k = 0; k < 400; k++) { if (this.scene.isReady()) return; await new Promise((r) => setTimeout(r, 25)); } console.warn('scene not fully ready after 10 s; starting anyway'); }

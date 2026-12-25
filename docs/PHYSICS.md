@@ -22,6 +22,7 @@ This is a purpose-built motorcycle model for a game. It is **not** equivalent to
 | Tyre temperature | One temperature per tyre. In Pro races tyres wear with distance and sliding, up to 17% less grip |
 | Rain | One wetness for the whole track. Asphalt keeps 78% of its grip, painted kerbs 62%; ABS brakes more gently. No puddles, no drying line, no tyre choice |
 | Crash damage | Speed and force of the blow decide which parts break and whether the race is over. Parts slide in a straight line to rest. Running over one gives a small sideways kick. Missing parts do not change handling; in Pro each fall costs 5% engine power, up to three times |
+| Fallen rider | A jointed body, for the picture only: it slides, tumbles and stops at walls, but other bikes do not collide with it and it never affects the race. |
 | Chain pull, anti-squat, frame flex, weave and wobble | Not modelled |
 | Aerodynamics | Drag (tucked or upright) and small winglet downforce; slipstream in races (up to 32% less drag within 26 m); no wind |
 | Sliding after a fall | A sliding body with friction, not a ragdoll |
